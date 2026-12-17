@@ -1,0 +1,31 @@
+services:
+  student-db:
+    image: postgres:16
+    container_name: student-db
+    environment:
+      POSTGRES_USER: lab
+      POSTGRES_PASSWORD: lab_password_local_only
+      POSTGRES_DB: student
+    command: ["postgres", "-c", "wal_level=logical"]   # needed later for CDC (Phase 4)
+    ports:
+      - "5433:5432"
+    volumes:
+      - ./db/student/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - student-data:/var/lib/postgresql/data
+
+  hr-db:
+    image: postgres:16
+    container_name: hr-db
+    environment:
+      POSTGRES_USER: lab
+      POSTGRES_PASSWORD: lab_password_local_only
+      POSTGRES_DB: hr
+    ports:
+      - "5434:5432"
+    volumes:
+      - ./db/hr/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - hr-data:/var/lib/postgresql/data
+
+volumes:
+  student-data:
+  hr-data:
