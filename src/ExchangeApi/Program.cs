@@ -7,7 +7,7 @@ builder.Services.AddSwaggerGen();
 
 // Connection strings (local lab only). Move to user-secrets / env vars later.
 var studentCs = builder.Configuration.GetConnectionString("Student")
-    ?? "Host=localhost;Port=5433;Database=student;Username=lab;Password=lab_password_local_only";
+    ?? throw new InvalidOperationException("Connection string 'Student' not found.");
 
 var app = builder.Build();
 app.UseSwagger();
