@@ -1,5 +1,7 @@
 using Dapper;
 using Npgsql;
+using System.Text.Json;
+using Confluent.Kafka;
 
 var builder = WebApplication.CreateBuilder(args); 
 builder.Services.AddEndpointsApiExplorer();
@@ -11,6 +13,16 @@ var studentCs = builder.Configuration.GetConnectionString("Student")
     ?? throw new InvalidOperationException("Missing ConnectionStrings:Student");
 var hrCs = builder.Configuration.GetConnectionString("Hr")
     ?? throw new InvalidOperationException("Missing ConnectionStrings:Hr");
+
+var kafkaBootstrap = builder.Configuration["Kafka:BootstrapServers"] ?? "localhost:9092";
+builder.Services.AddSingleton<IProducer<string, string>>(_ =>
+    new ProducerBuilder<string, string>(new ProducerConfig
+    {
+        BootstrapServers = kafkaBootstrap,
+        Acks = Acks.All,
+        EnableIdempotence = true
+    }).Build());
+var eventJson = new JsonSerializerOptions(JsonSerializerDefaults.Web);
 
 
 var app = builder.Build();
@@ -76,6 +88,33 @@ v1.MapGet("/people/{email}", async (string email) =>
     return Results.Ok(Mapper.ToPerson(email, student, emp));
 });
 
+v1.MapPatch("/students/{id:int}/status", async (int id, StatusUpdateRequest req, IProducer<string, string> producer) =>
+{
+    var allowed = new[] { "ACTIVE", "GRADUATED", "WITHDRAWN" };
+    var newStatus = req.Status?.Trim().ToUpperInvariant();
+    if (newStatus is null || !allowed.Contains(newStatus))
+        return Results.Problem(title: "Invalid status",
+            detail: "Status must be ACTIVE, GRADUATED or WITHDRAWN.", statusCode: 400);
+
+    await using var conn = new NpgsqlConnection(studentCs);
+    var current = await conn.QuerySingleOrDefaultAsync<StatusRow>(
+        "SELECT email AS Email, status AS Status FROM students WHERE student_id = @id", new { id });
+    if (current is null)
+        return Results.Problem(title: "Student not found", statusCode: 404);
+    if (current.Status == newStatus)
+        return Results.Ok(new { message = "Status unchanged; no event published." });
+
+    await conn.ExecuteAsync(
+        "UPDATE students SET status = @newStatus, updated_at = now() WHERE student_id = @id",
+        new { newStatus, id });
+
+    var evt = new StatusChangedEvent(Guid.NewGuid(), id, current.Email, current.Status, newStatus, DateTimeOffset.UtcNow);
+    await producer.ProduceAsync("student.status.changed",
+        new Message<string, string> { Key = id.ToString(), Value = JsonSerializer.Serialize(evt, eventJson) });
+
+    return Results.Ok(evt);
+});
+
 app.Run();
 
 // ---- Contracts (what API consumers see) ----
@@ -85,6 +124,9 @@ public record StudentInfo(int StudentId, string? Major, string Status);
 public record EmploymentInfo(int EmployeeNumber, string? Department, string Type, string HireDate);
 public record PersonDto(string Email, string FirstName, string LastName, List<string> Roles,
                         StudentInfo? Student, EmploymentInfo? Employment);
+public record StatusUpdateRequest(string? Status);
+public record StatusRow(string Email, string Status);
+public record StatusChangedEvent(Guid EventId, int StudentId, string Email, string OldStatus, string NewStatus, DateTimeOffset OccurredAt);
 
 // ---- Mapping logic lives in one place ----
 public static class Mapper
