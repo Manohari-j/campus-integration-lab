@@ -1,0 +1,20 @@
+{
+  "name": "student-connector",
+  "config": {
+    "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+    "plugin.name": "pgoutput",
+    "database.hostname": "student-db",
+    "database.port": "5432",
+    "database.user": "lab",
+    "database.password": "lab_password_local_only",
+    "database.dbname": "student",
+    "topic.prefix": "studentdb",
+    "table.include.list": "public.students",
+    "slot.name": "student_slot",
+    "publication.autocreate.mode": "filtered",
+    "key.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "key.converter.schemas.enable": "false",
+    "value.converter.schemas.enable": "false"
+  }
+}
